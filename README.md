@@ -21,6 +21,7 @@ uma interface que imita a experiência do X.
 - [Classificação geral do tópico](#classificação-geral-unificada)
 - [Limitações](#limitações)
 - [Relatório final](#relatório-final)
+- [Ferramentas e tecnologias](#ferramentas-e-tecnologias)
 - [Equipe](#equipe)
 
 ## Screenshots
@@ -141,13 +142,31 @@ feita pelo índice.
 O relatório completo da disciplina, com metodologia, resultados e discussão, está em
 [`docs/relatorio-final.pdf`](docs/relatorio-final.pdf).
 
+## Ferramentas e tecnologias
+
+**Linguagens e bibliotecas**
+
+- Python
+- pandas / NumPy
+- scikit-learn (TF-IDF + Regressão Logística)
+- Flask
+- joblib
+- rich
+
+**Front-end**
+
+- HTML / CSS / JavaScript
+- Chart.js
+- Plotly
+
+**Apoio ao desenvolvimento**
+
+- Codex
+- Claude
+
 ## Equipe
 
 - [Amanda Paz](https://github.com/AmandaPazz)
 - [Willian Rullian](https://github.com/WillianRullian)
 - [Ana Clara](https://github.com/anaclarav)
 - [Luan Lelis](https://github.com/luanlelis12)
-
-Parte do fluxo de desenvolvimento (organização de tarefas e revisão de código) contou
-com apoio de ferramentas de IA como orquestradores de agentes de codificação, sempre
-sob supervisão e validação da equipe.
