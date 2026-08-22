@@ -1,0 +1,748 @@
+:root {
+  --cor-fundo: #000000;
+  --cor-cartao: #16181c;
+  --cor-cartao-hover: #1e2732;
+  --cor-borda: #2f3336;
+  --cor-texto: #e7e9ea;
+  --cor-texto-secundario: #71767b;
+  --cor-azul: #1d9bf0;
+  --cor-positivo: #00ba7c;
+  --cor-negativo: #f4212e;
+  --cor-neutro: #ffd400;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background-color: var(--cor-fundo);
+  color: var(--cor-texto);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+a {
+  text-decoration: none;
+  color: inherit;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.oculto {
+  display: none !important;
+}
+
+.app {
+  max-width: 1265px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 275px minmax(0, 600px) 350px;
+  min-height: 100vh;
+}
+
+/* ---------------- coluna esquerda ---------------- */
+
+.barra-lateral {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 12px;
+  gap: 4px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+}
+
+.logo-x {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  padding: 12px 16px;
+  color: var(--cor-texto);
+}
+
+.logo-x svg {
+  width: 26px;
+  height: 26px;
+  fill: currentColor;
+}
+
+.navegacao {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+}
+
+.item-nav {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 12px 16px;
+  border-radius: 999px;
+  font-size: 1.2rem;
+  color: var(--cor-texto);
+  width: fit-content;
+}
+
+.item-nav svg {
+  width: 26px;
+  height: 26px;
+}
+
+a.item-nav:hover {
+  background-color: var(--cor-cartao-hover);
+}
+
+.item-nav.ativo {
+  font-weight: 700;
+}
+
+.botao-postar {
+  margin-top: 16px;
+  background-color: #ffffff;
+  color: #000000;
+  border: none;
+  border-radius: 999px;
+  padding: 14px 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  width: 90%;
+}
+
+.botao-postar:hover {
+  background-color: #d7dbdc;
+}
+
+/* ---------------- coluna central ---------------- */
+
+.feed {
+  border-left: 1px solid var(--cor-borda);
+  border-right: 1px solid var(--cor-borda);
+  min-height: 100vh;
+}
+
+.cabecalho-feed {
+  position: sticky;
+  top: 0;
+  background-color: rgba(0, 0, 0, 0.85);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--cor-borda);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  z-index: 10;
+}
+
+.abas {
+  display: flex;
+  flex: 1;
+}
+
+.aba {
+  flex: 1;
+  background: none;
+  border: none;
+  color: var(--cor-texto-secundario);
+  font-size: 0.95rem;
+  font-weight: 700;
+  padding: 16px 0;
+  position: relative;
+}
+
+.aba:hover {
+  background-color: var(--cor-cartao-hover);
+}
+
+.aba.ativa {
+  color: var(--cor-texto);
+}
+
+.aba.ativa::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 56px;
+  height: 4px;
+  border-radius: 999px;
+  background-color: var(--cor-azul);
+}
+
+.botao-atualizar {
+  background: none;
+  border: none;
+  color: var(--cor-azul);
+  padding: 12px;
+  margin-right: 8px;
+  border-radius: 999px;
+  display: flex;
+}
+
+.botao-atualizar svg {
+  width: 20px;
+  height: 20px;
+}
+
+.botao-atualizar:hover {
+  background-color: rgba(29, 155, 240, 0.1);
+}
+
+.botao-atualizar.girando svg {
+  animation: girar 0.6s linear;
+}
+
+@keyframes girar {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.secao {
+  padding-bottom: 40px;
+}
+
+/* cartões de tópico (Em Alta) */
+
+.lista-topicos {
+  display: flex;
+  flex-direction: column;
+}
+
+.cartao-topico {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--cor-borda);
+  cursor: pointer;
+}
+
+.cartao-topico:hover {
+  background-color: var(--cor-cartao-hover);
+}
+
+.rotulo-topico {
+  color: var(--cor-texto-secundario);
+  font-size: 0.8rem;
+}
+
+.nome-topico {
+  font-size: 1rem;
+  font-weight: 800;
+  margin: 2px 0 3px 0;
+}
+
+.contagem-topico {
+  color: var(--cor-texto-secundario);
+  font-size: 0.8rem;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ponto-sentimento {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.ponto-positivo { background-color: var(--cor-positivo); }
+.ponto-negativo { background-color: var(--cor-negativo); }
+.ponto-neutro { background-color: var(--cor-neutro); }
+
+.barra-sentimento {
+  margin-top: 8px;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  display: flex;
+  width: 100%;
+  background-color: var(--cor-borda);
+}
+
+.segmento-positivo { background-color: var(--cor-positivo); height: 100%; }
+.segmento-neutro { background-color: var(--cor-neutro); height: 100%; }
+.segmento-negativo { background-color: var(--cor-negativo); height: 100%; }
+
+/* ---------------- detalhe do tópico ---------------- */
+
+.cabecalho-detalhe {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--cor-borda);
+  /* sticky com z-index alto: assim os badges dos tweets passam POR BAIXO
+     do cabeçalho ao rolar a página, em vez de aparecer por cima dele */
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: #000000;
+}
+
+.botao-voltar {
+  background: none;
+  border: none;
+  color: var(--cor-texto);
+  border-radius: 999px;
+  padding: 8px;
+  display: flex;
+}
+
+.botao-voltar:hover {
+  background-color: var(--cor-cartao-hover);
+}
+
+.botao-voltar svg {
+  width: 20px;
+  height: 20px;
+}
+
+#titulo-detalhe {
+  font-size: 1.2rem;
+  margin: 0;
+}
+
+.lista-tweets {
+  display: flex;
+  flex-direction: column;
+}
+
+.cartao-tweet {
+  display: flex;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--cor-borda);
+}
+
+.avatar {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  border-radius: 50%;
+  background-color: var(--cor-azul);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.corpo-tweet {
+  flex: 1;
+  min-width: 0;
+}
+
+.cabecalho-tweet {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.9rem;
+  flex-wrap: wrap;
+}
+
+.nome-exibicao-tweet {
+  font-weight: 700;
+}
+
+.handle-tweet,
+.tempo-tweet {
+  color: var(--cor-texto-secundario);
+}
+
+.texto-tweet {
+  margin: 2px 0 8px 0;
+  font-size: 0.95rem;
+  line-height: 1.4;
+  word-wrap: break-word;
+}
+
+.rodape-tweet {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.acao-tweet {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--cor-texto-secundario);
+  font-size: 0.82rem;
+}
+
+.acao-tweet svg {
+  width: 17px;
+  height: 17px;
+}
+
+.badge-sentimento {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.badge-positivo { background-color: rgba(0, 186, 124, 0.15); color: var(--cor-positivo); }
+.badge-negativo { background-color: rgba(244, 33, 46, 0.15); color: var(--cor-negativo); }
+.badge-neutro { background-color: rgba(255, 212, 0, 0.15); color: var(--cor-neutro); }
+
+.botao-excluir-tweet {
+  background: none;
+  border: none;
+  color: var(--cor-texto-secundario);
+  border-radius: 999px;
+  padding: 4px;
+  display: flex;
+  margin-left: auto;
+}
+
+.botao-excluir-tweet:hover {
+  color: var(--cor-negativo);
+  background-color: rgba(244, 33, 46, 0.1);
+}
+
+.botao-excluir-tweet svg {
+  width: 16px;
+  height: 16px;
+}
+
+.bloco-graficos {
+  display: flex;
+  gap: 16px;
+  padding: 20px 16px;
+  flex-wrap: wrap;
+}
+
+.cartao-grafico {
+  flex: 1;
+  min-width: 220px;
+  background-color: var(--cor-cartao);
+  border: 1px solid var(--cor-borda);
+  border-radius: 16px;
+  padding: 16px;
+}
+
+/* banner de alerta sobre o sentimento geral do tópico, estilo notificação do X */
+
+.alerta-sentimento {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 16px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+
+.alerta-sentimento svg {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+}
+
+.alerta-negativo {
+  background-color: rgba(244, 33, 46, 0.12);
+  border-color: rgba(244, 33, 46, 0.4);
+  color: var(--cor-negativo);
+}
+
+.alerta-neutro {
+  background-color: rgba(255, 212, 0, 0.12);
+  border-color: rgba(255, 212, 0, 0.4);
+  color: var(--cor-neutro);
+}
+
+.alerta-positivo {
+  background-color: rgba(0, 186, 124, 0.12);
+  border-color: rgba(0, 186, 124, 0.4);
+  color: var(--cor-positivo);
+}
+
+/* cartão do índice de sentimento (gauge) que fica ao lado da pizza */
+
+.cartao-indice {
+  flex: 1;
+  min-width: 220px;
+  background-color: var(--cor-cartao);
+  border: 1px solid var(--cor-borda);
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.rotulo-indice {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.85rem;
+  color: var(--cor-texto-secundario);
+  margin-bottom: 8px;
+}
+
+.grafico-plotly {
+  width: 100%;
+}
+
+/* ícone de informação com tooltip (usado nos rótulos de índice de sentimento) */
+
+.icone-info {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--cor-texto-secundario);
+  cursor: help;
+}
+
+.icone-info svg {
+  width: 15px;
+  height: 15px;
+}
+
+.tooltip-info {
+  visibility: hidden;
+  opacity: 0;
+  position: absolute;
+  top: 100%;
+  bottom: auto;
+  left: 0;
+  margin-top: 8px;
+  transform: translateX(var(--ajuste-tooltip-x, 0px));
+  width: 240px;
+  max-width: calc(100vw - 32px); /* limita a largura ao espaço útil da tela */
+  box-sizing: border-box;
+  background-color: #202327;
+  color: var(--cor-texto);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: left;
+  white-space: pre-line; /* respeita as quebras de linha do texto (\n) */
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--cor-borda);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  transition: opacity 0.15s ease;
+  z-index: 200; /* acima do cabeçalho sticky do tópico (z-index: 100) */
+}
+
+.icone-info:hover .tooltip-info,
+.icone-info:focus .tooltip-info {
+  visibility: visible;
+  opacity: 1;
+}
+
+/* ---------------- Para Você ---------------- */
+
+.caixa-compor {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border-bottom: 1px solid var(--cor-borda);
+}
+
+.avatar-usuario {
+  background-color: var(--cor-borda);
+  color: var(--cor-texto-secundario);
+}
+
+.avatar-usuario svg {
+  width: 22px;
+  height: 22px;
+}
+
+.area-compor {
+  flex: 1;
+}
+
+#campo-compor {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 0 0 0;
+  background: none;
+  border: none;
+  outline: none;
+  resize: none;
+  color: var(--cor-texto);
+  font-size: 1.1rem;
+  line-height: 1.3;
+  font-family: inherit;
+}
+
+.rodape-compor {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 16px;
+  margin-top: 8px;
+  border-top: 1px solid var(--cor-borda);
+  padding-top: 10px;
+}
+
+.contador-caracteres {
+  color: var(--cor-texto-secundario);
+  font-size: 0.85rem;
+}
+
+.contador-caracteres.perto-limite {
+  color: var(--cor-neutro);
+}
+
+.contador-caracteres.no-limite {
+  color: var(--cor-negativo);
+}
+
+.botao-postar-tweet {
+  background-color: var(--cor-azul);
+  color: #ffffff;
+  border: none;
+  border-radius: 999px;
+  padding: 8px 20px;
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.botao-postar-tweet:disabled {
+  background-color: rgba(29, 155, 240, 0.5);
+  cursor: not-allowed;
+}
+
+.resumo-perfil-sentimento {
+  padding: 16px;
+  border-bottom: 1px solid var(--cor-borda);
+}
+
+.resumo-perfil-sentimento h3 {
+  margin: 0 0 12px 0;
+  font-size: 1rem;
+}
+
+.indice-perfil {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 1.1rem;
+  font-weight: 800;
+  margin-bottom: 12px;
+}
+
+/* Mantém o gráfico de perfil compacto, como na versão original em Chart.js. */
+.grafico-perfil-container {
+  position: relative;
+  width: 100%;
+  height: 150px;
+}
+
+#grafico-perfil {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* ---------------- coluna direita ---------------- */
+
+.barra-direita {
+  padding: 8px 16px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+}
+
+.caixa-tendencias {
+  background-color: var(--cor-cartao);
+  border: 1px solid var(--cor-borda);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.caixa-tendencias h3 {
+  margin: 0;
+  padding: 14px 16px;
+  font-size: 1.15rem;
+}
+
+.item-tendencia {
+  padding: 10px 16px;
+  border-top: 1px solid var(--cor-borda);
+  cursor: pointer;
+}
+
+.item-tendencia:hover {
+  background-color: var(--cor-cartao-hover);
+}
+
+.categoria-tendencia {
+  color: var(--cor-texto-secundario);
+  font-size: 0.78rem;
+}
+
+.nome-tendencia {
+  font-weight: 700;
+  font-size: 0.92rem;
+  margin: 1px 0 2px 0;
+}
+
+.contagem-tendencia {
+  color: var(--cor-texto-secundario);
+  font-size: 0.78rem;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mostrar-mais {
+  display: block;
+  width: 100%;
+  background: none;
+  border: none;
+  border-top: 1px solid var(--cor-borda);
+  color: var(--cor-azul);
+  padding: 14px 16px;
+  text-align: left;
+  font-size: 0.92rem;
+}
+
+.mostrar-mais:hover {
+  background-color: var(--cor-cartao-hover);
+}
+
+/* ---------------- responsivo simples ---------------- */
+
+@media (max-width: 1100px) {
+  .app {
+    grid-template-columns: 88px minmax(0, 600px) 350px;
+  }
+  .item-nav span,
+  .botao-postar {
+    display: none;
+  }
+  .item-nav {
+    padding: 12px;
+  }
+}
+
+@media (max-width: 900px) {
+  .app {
+    grid-template-columns: 88px minmax(0, 1fr);
+  }
+  .barra-direita {
+    display: none;
+  }
+}

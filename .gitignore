@@ -1,0 +1,19 @@
+# dataset bruto do Sentiment140 (~230MB, acima do limite do GitHub) -
+# o modelo treinado e o pool de tweets de holdout já ficam versionados
+data/training*.csv
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+
+# ambientes/editores
+.vscode/
+.idea/
+
+# sistema
+.DS_Store
+Thumbs.db

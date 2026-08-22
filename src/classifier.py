@@ -1,0 +1,206 @@
+"""
+Classificador de sentimentos treinado no Sentiment140.
+
+Monta o pipeline de vetorização TF-IDF + Regressão Logística, treina,
+avalia, salva o modelo em disco e expõe uma função de predição pra ser
+usada pelo app do Streamlit.
+"""
+
+from runtime_config import (
+    configurar_bibliotecas_numericas,
+    limitar_bibliotecas_ja_carregadas,
+)
+
+# Precisa executar antes de importar Pandas, NumPy, SciPy ou Scikit-learn.
+configurar_bibliotecas_numericas()
+
+import argparse
+import html
+from pathlib import Path
+
+import joblib
+import pandas as pd
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import (
+    accuracy_score,
+    confusion_matrix,
+    f1_score,
+    precision_score,
+    recall_score,
+)
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+
+from preprocessor import limpar_tweet
+
+# Garante o limite mesmo se NumPy/OpenBLAS tiver sido pré-carregado.
+limitar_bibliotecas_ja_carregadas()
+
+RAIZ_PROJETO = Path(__file__).resolve().parent.parent
+CAMINHO_MODELO = RAIZ_PROJETO / "models" / "sentiment_pipeline.joblib"
+CAMINHO_DATASET_PADRAO = RAIZ_PROJETO / "data" / "training.1600000.processed.noemoticon.csv"
+CAMINHO_POOL_TWEETS = RAIZ_PROJETO / "data" / "tweets_pool.csv"
+
+# o csv do Sentiment140 não vem com cabeçalho, essas são as colunas originais
+COLUNAS_SENTIMENT140 = ["target", "id", "date", "flag", "user", "text"]
+
+
+def construir_pipeline() -> Pipeline:
+    """Monta o pipeline de vetorização TF-IDF + Regressão Logística."""
+    return Pipeline([
+        ("tfidf", TfidfVectorizer(
+            max_features=50_000,  # limita o vocabulário pra não estourar memória com 1.6M tweets
+            # unigramas e bigramas: o bigrama pega padrões de duas palavras que um
+            # unigrama sozinho perde (tipo "very good" vs só "good"). isso soma com
+            # o preprocessor.py, que já junta negação + palavra num token só (not_good)
+            ngram_range=(1, 2),
+            stop_words="english",
+        )),
+        ("classifier", LogisticRegression(max_iter=1000)),
+    ])
+
+
+def carregar_dataset(caminho_csv: Path, tamanho_amostra: int | None = None) -> pd.DataFrame:
+    """Carrega o Sentiment140 e converte os rótulos originais (0/4) para (0/1)."""
+    df = pd.read_csv(
+        caminho_csv,
+        encoding="latin-1",
+        names=COLUNAS_SENTIMENT140,
+        header=None,
+    )
+
+    # no dataset original: 0 = negativo, 4 = positivo (não há neutro nos dados de treino)
+    df = df[df["target"].isin([0, 4])].copy()
+    df["classe"] = (df["target"] == 4).astype(int)
+
+    if tamanho_amostra is not None and tamanho_amostra < len(df):
+        df = df.sample(n=tamanho_amostra, random_state=42)
+
+    # decodifica entidades HTML (&amp;, &quot;...) ANTES de mais nada. isso
+    # precisa acontecer aqui, na coluna "text" original, e não só dentro do
+    # limpar_tweet -- porque é essa coluna "text" (não a texto_limpo) que
+    # depois vai pro tweets_pool.csv e é exibida na interface. se só
+    # decodificássemos dentro do limpar_tweet, o texto usado pra CLASSIFICAR
+    # ficaria certo, mas o texto MOSTRADO na tela continuaria com as entidades
+    df["text"] = df["text"].astype(str).apply(html.unescape)
+
+    df["texto_limpo"] = df["text"].apply(limpar_tweet)
+    return df
+
+
+def salvar_pool_tweets(df_holdout: pd.DataFrame) -> None:
+    """
+    Salva os 20% de holdout como pool de tweets reais pro app usar na interface.
+
+    Guardamos o texto original (não o limpo) porque é isso que queremos exibir
+    pro usuário, e o rótulo original do dataset só fica ali de referência —
+    o app NUNCA usa esse rótulo, ele classifica o texto de novo em tempo real.
+    """
+    df_pool = pd.DataFrame({
+        "user": df_holdout["user"],
+        "text": df_holdout["text"],
+        "sentiment_label": df_holdout["classe"].map({0: "negative", 1: "positive"}),
+    })
+
+    CAMINHO_POOL_TWEETS.parent.mkdir(parents=True, exist_ok=True)
+    df_pool.to_csv(CAMINHO_POOL_TWEETS, index=False)
+
+
+def treinar_modelo(caminho_csv: Path, tamanho_amostra: int | None = None) -> dict:
+    """
+    Treina o pipeline e retorna as métricas de avaliação.
+
+    Separamos 20% do dataset como holdout ANTES de treinar. Esse holdout nunca
+    é visto pelo modelo durante o treino: ele serve tanto pra avaliação quanto
+    de pool de tweets reais (data/tweets_pool.csv) pra exibir na interface,
+    garantindo que o app sempre classifica texto que o modelo nunca viu.
+    """
+    df = carregar_dataset(caminho_csv, tamanho_amostra)
+
+    df_treino, df_holdout = train_test_split(
+        df, test_size=0.2, random_state=42, stratify=df["classe"],
+    )
+
+    salvar_pool_tweets(df_holdout)
+
+    pipeline = construir_pipeline()
+    pipeline.fit(df_treino["texto_limpo"], df_treino["classe"])
+
+    y_pred = pipeline.predict(df_holdout["texto_limpo"])
+
+    metricas = {
+        "acuracia": accuracy_score(df_holdout["classe"], y_pred),
+        "precisao": precision_score(df_holdout["classe"], y_pred),
+        "recall": recall_score(df_holdout["classe"], y_pred),
+        "f1": f1_score(df_holdout["classe"], y_pred),
+        "matriz_confusao": confusion_matrix(df_holdout["classe"], y_pred).tolist(),
+    }
+
+    CAMINHO_MODELO.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(pipeline, CAMINHO_MODELO)
+
+    return metricas
+
+
+def carregar_modelo() -> Pipeline:
+    """Carrega o pipeline já treinado a partir do disco."""
+    if not CAMINHO_MODELO.exists():
+        raise FileNotFoundError(
+            f"Modelo não encontrado em {CAMINHO_MODELO}. Rode o treinamento primeiro: python classifier.py"
+        )
+    return joblib.load(CAMINHO_MODELO)
+
+
+def prever_sentimento(pipeline: Pipeline, textos: list[str]) -> list[dict]:
+    """
+    Prevê o sentimento de uma lista de textos.
+
+    Além da classe binária (positivo/negativo), devolvemos a probabilidade
+    da classe positiva. Isso permite a quem consome essa função classificar
+    em 3 faixas (positivo/neutro/negativo) olhando o quão confiante o modelo
+    ficou, em vez de forçar tudo em só duas categorias.
+    """
+    textos_limpos = [limpar_tweet(t) for t in textos]
+    classes = pipeline.predict(textos_limpos)
+    probabilidades = pipeline.predict_proba(textos_limpos)
+
+    # índice da classe positiva (1) dentro do array de probabilidades
+    indice_classe_positiva = list(pipeline.classes_).index(1)
+
+    resultados = []
+    for classe, proba in zip(classes, probabilidades):
+        resultados.append({
+            "sentimento": "positivo" if classe == 1 else "negativo",
+            "confianca": float(max(proba)),
+            "probabilidade_positiva": float(proba[indice_classe_positiva]),
+        })
+    return resultados
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Treina o classificador de sentimentos do Sentiment140.")
+    parser.add_argument(
+        "--dataset", type=Path, default=CAMINHO_DATASET_PADRAO,
+        help="Caminho do CSV do Sentiment140 (ou do arquivo de amostra pra teste rápido).",
+    )
+    parser.add_argument(
+        "--amostra", type=int, default=None,
+        help=(
+            "Quantidade de linhas usadas do dataset antes do split 80/20 "
+            "(padrão: usa o dataset inteiro). Use um valor baixo pra teste rápido, "
+            "mas lembre que um pool de holdout pequeno rende menos tweets por tópico no app."
+        ),
+    )
+    args = parser.parse_args()
+
+    if not args.dataset.exists():
+        print(f"Dataset não encontrado em: {args.dataset}")
+        print("Baixe o Sentiment140 no Kaggle e coloque o CSV em data/ (veja o README.md),")
+        print("ou rode com --dataset data/amostra_teste.csv pra um teste rápido do pipeline.")
+    else:
+        print(f"Treinando o modelo com {args.dataset}...")
+        metricas = treinar_modelo(args.dataset, tamanho_amostra=args.amostra)
+        print("Treinamento concluído! Modelo salvo em:", CAMINHO_MODELO)
+        for nome, valor in metricas.items():
+            print(f"{nome}: {valor}")

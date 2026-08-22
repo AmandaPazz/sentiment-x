@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Análise de Sentimentos</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+<script src="{{ url_for('static', filename='libs/plotly.min.js') }}"></script>
+<script src="{{ url_for('static', filename='libs/chart.umd.js') }}"></script>
+</head>
+<body>
+
+<div id="dados-iniciais" style="display:none">{{ topicos_iniciais | tojson }}</div>
+<div id="aba-inicial" style="display:none">{{ aba_inicial }}</div>
+
+<div class="app">
+
+  <!-- coluna esquerda -->
+  <aside class="barra-lateral">
+    <div class="logo-x" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+    </div>
+
+    <nav class="navegacao">
+      <a href="/" class="item-nav" data-nav="emalta">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12l-9-9-9 9"/><path d="M5 10v10a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V10"/></svg>
+        <span>Página Inicial</span>
+      </a>
+      <a href="/paravoce" class="item-nav" data-nav="paravoce">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        <span>Para Você</span>
+      </a>
+    </nav>
+
+    <button class="botao-postar" id="botao-postar">Postar</button>
+  </aside>
+
+  <!-- coluna central -->
+  <main class="feed">
+    <header class="cabecalho-feed">
+      <div class="abas">
+        <button class="aba" data-aba="emalta" id="aba-emalta">Em Alta</button>
+        <button class="aba" data-aba="paravoce" id="aba-paravoce">Para Você</button>
+      </div>
+      <button class="botao-atualizar" id="botao-atualizar" title="Atualizar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+      </button>
+    </header>
+
+    <!-- Em Alta: lista de tópicos -->
+    <section id="secao-emalta" class="secao">
+      <div id="lista-topicos" class="lista-topicos"></div>
+    </section>
+
+    <!-- detalhe de um tópico -->
+    <section id="secao-detalhe" class="secao oculto">
+      <div class="cabecalho-detalhe">
+        <button class="botao-voltar" id="botao-voltar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        </button>
+        <h2 id="titulo-detalhe">Tópico</h2>
+      </div>
+      <div id="alerta-topico" class="alerta-sentimento oculto"></div>
+
+      <div class="bloco-graficos">
+        <div class="cartao-grafico">
+          <div id="grafico-pizza" class="grafico-plotly"></div>
+        </div>
+        <div class="cartao-indice">
+          <div class="rotulo-indice">
+            Índice de sentimento do tópico
+            <span class="icone-info" tabindex="0">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+              <span id="tooltip-indice-topico" class="tooltip-info"></span>
+            </span>
+          </div>
+          <div id="grafico-gauge-topico" class="grafico-plotly"></div>
+        </div>
+      </div>
+
+      <div id="lista-tweets-topico" class="lista-tweets"></div>
+    </section>
+
+    <!-- Para Você -->
+    <section id="secao-paravoce" class="secao oculto">
+      <div class="caixa-compor">
+        <div class="avatar avatar-usuario">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        </div>
+        <div class="area-compor">
+          <textarea id="campo-compor" maxlength="280" placeholder="O que está acontecendo?"></textarea>
+          <div class="rodape-compor">
+            <span id="contador-caracteres" class="contador-caracteres">280</span>
+            <button id="botao-postar-tweet" class="botao-postar-tweet" disabled>Postar</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="resumo-perfil-sentimento">
+        <h3>Perfil de sentimento dos seus posts</h3>
+        <div class="indice-perfil">
+          <span id="texto-indice-perfil">Seu índice de sentimento: 0</span>
+          <span class="icone-info" tabindex="0">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+            <span id="tooltip-indice-perfil" class="tooltip-info"></span>
+          </span>
+        </div>
+        <div class="grafico-perfil-container">
+          <canvas id="grafico-perfil"></canvas>
+        </div>
+      </div>
+
+      <div id="lista-meus-tweets" class="lista-tweets"></div>
+    </section>
+  </main>
+
+  <!-- coluna direita -->
+  <aside class="barra-direita">
+    <div class="caixa-tendencias">
+      <h3>O que está acontecendo</h3>
+      <div id="lista-tendencias-lateral"></div>
+      <button class="mostrar-mais" id="botao-mostrar-mais">Mostrar mais</button>
+    </div>
+  </aside>
+
+</div>
+
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>
