@@ -1,12 +1,12 @@
 # Sentiment X — Análise de Sentimentos no X/Twitter
 
-Projeto acadêmico (disciplina de PLN) que simula a interface do X/Twitter e classifica
+Projeto acadêmico (disciplina de Processamentod e Linguagem Natual) que simula a interface do X/Twitter e classifica
 o sentimento de tweets em tempo real como **positivo**, **neutro** ou **negativo**,
 usando um modelo de Regressão Logística treinado sobre o dataset Sentiment140.
 
 A aplicação sorteia "trending topics" plausíveis para 2009 (ano dos tweets do dataset),
 filtra tweets reais do conjunto de holdout relacionados a cada tópico e classifica cada
-um deles com o modelo — nunca usando o rótulo original do dataset — exibindo tudo em
+um deles com o modelo, nunca usando o rótulo original do dataset e exibindo tudo em
 uma interface que imita a experiência do X.
 
 ## Sumário
@@ -66,7 +66,7 @@ python src/avaliar_modelo.py
 ```
 
 Os resultados variam a cada execução pois 500 tweets são amostrados aleatoriamente do
-conjunto de teste (holdout) — isso é intencional, para demonstrar a generalização do
+conjunto de teste (holdout). Isso é intencional, para demonstrar a generalização do
 modelo em diferentes amostras, e não uma amostra decorada.
 
 ## Retreinar o modelo (opcional)
