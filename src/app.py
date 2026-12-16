@@ -7,10 +7,16 @@ e expor os dados (tópicos, tweets, classificação) como JSON pro JavaScript
 do front consumir.
 """
 
-from runtime_config import (
-    configurar_bibliotecas_numericas,
-    limitar_bibliotecas_ja_carregadas,
-)
+try:
+    from runtime_config import (
+        configurar_bibliotecas_numericas,
+        limitar_bibliotecas_ja_carregadas,
+    )
+except ImportError:  # pragma: no cover - suporte a `python -m src.*`
+    from src.runtime_config import (
+        configurar_bibliotecas_numericas,
+        limitar_bibliotecas_ja_carregadas,
+    )
 
 # Precisa executar antes de importar Pandas, NumPy, SciPy ou Scikit-learn.
 configurar_bibliotecas_numericas()
@@ -19,12 +25,17 @@ import hashlib
 import os
 import random
 import re
+import threading
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 from flask import Flask, jsonify, render_template, request, session
 
-from classifier import carregar_modelo, prever_sentimento
+try:
+    from classifier import carregar_modelo, prever_sentimento
+except ImportError:  # pragma: no cover - suporte a `python -m src.*`
+    from src.classifier import carregar_modelo, prever_sentimento
 
 # Garante o limite mesmo se NumPy/OpenBLAS tiver sido pré-carregado.
 limitar_bibliotecas_ja_carregadas()
@@ -87,35 +98,62 @@ app = Flask(__name__)
 # alta e as seeds de amostragem); não guarda nada sensível
 app.secret_key = "pln-projeto-final-sentiment-app"
 
+_lock = threading.Lock()
 _pipeline = None
 _df_pool = None
+_indices_topicos = None
+_indices_pool_id = None
 
 
 def obter_pipeline():
     global _pipeline
     if _pipeline is None:
-        _pipeline = carregar_modelo()
+        with _lock:
+            if _pipeline is None:
+                _pipeline = carregar_modelo()
     return _pipeline
 
 
 def obter_pool():
     global _df_pool
     if _df_pool is None:
-        if not CAMINHO_POOL_TWEETS.exists():
-            _df_pool = pd.DataFrame(columns=["user", "text", "sentiment_label"])
-        else:
-            _df_pool = pd.read_csv(CAMINHO_POOL_TWEETS)
+        with _lock:
+            if _df_pool is None:
+                if not CAMINHO_POOL_TWEETS.exists():
+                    df = pd.DataFrame(columns=["user", "text", "sentiment_label"])
+                else:
+                    df = pd.read_csv(CAMINHO_POOL_TWEETS)
+                df["text"] = df["text"].fillna("").astype(str)
+                if "user" in df.columns:
+                    df["user"] = df["user"].fillna("usuario").astype(str)
+                _df_pool = df
     return _df_pool
 
 
-def filtrar_tweets_do_topico(nome_topico: str) -> pd.DataFrame:
-    """Filtra o pool pelas palavras-chave do tópico, de forma vetorizada (rápido mesmo com 300k+ linhas)."""
-    padrao = TOPICOS_POOL[nome_topico]["padrao_compilado"]
+def obter_indices_topicos() -> dict[str, np.ndarray]:
+    """Pré-indexa os índices de linha de cada tópico sobre o pool em memória."""
+    global _indices_topicos, _indices_pool_id
     df_pool = obter_pool()
-    # O padrão já foi compilado com IGNORECASE; passar case=False junto de um
-    # regex compilado gera erro nas versões atuais do Pandas/Python.
-    mascara = df_pool["text"].astype(str).str.contains(padrao, regex=True, na=False)
-    return df_pool[mascara]
+    pool_id = id(df_pool)
+    if _indices_topicos is None or _indices_pool_id != pool_id:
+        with _lock:
+            df_pool = obter_pool()
+            pool_id = id(df_pool)
+            if _indices_topicos is None or _indices_pool_id != pool_id:
+                textos = df_pool["text"].fillna("").astype(str)
+                indices = {}
+                for nome, dados in TOPICOS_POOL.items():
+                    mascara = textos.str.contains(dados["padrao_compilado"], regex=True, na=False)
+                    indices[nome] = np.flatnonzero(mascara.to_numpy())
+                _indices_topicos = indices
+                _indices_pool_id = pool_id
+    return _indices_topicos
+
+
+def filtrar_tweets_do_topico(nome_topico: str) -> pd.DataFrame:
+    """Filtra o pool pelas palavras-chave do tópico usando índice pré-computado."""
+    indices = obter_indices_topicos()[nome_topico]
+    return obter_pool().iloc[indices]
 
 
 def classificar_com_faixas(textos: list[str]) -> list[dict]:
