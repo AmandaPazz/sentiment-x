@@ -17,11 +17,13 @@ uma interface que imita a experiência do X.
 - [Avaliar o modelo](#avaliar-o-modelo)
 - [Retreinar o modelo](#retreinar-o-modelo-opcional)
 - [Estrutura do projeto](#estrutura-do-projeto)
+- [Arquitetura do projeto](#arquitetura-do-projeto)
 - [Técnicas de PLN utilizadas](#técnicas-de-pln-utilizadas)
 - [Classificação geral do tópico](#classificação-geral-unificada)
 - [Limitações](#limitações)
 - [Relatório final](#relatório-final)
 - [Ferramentas e tecnologias](#ferramentas-e-tecnologias)
+- [Referências acadêmicas](#referências-acadêmicas)
 - [Equipe](#equipe)
 
 ## Screenshots
@@ -112,6 +114,36 @@ sentiment-x/
 ├── tests/                       # Testes automatizados (unittest)
 ├── requirements.txt
 └── README.md
+```
+
+## Arquitetura do projeto
+
+A arquitetura separa o **fluxo offline** (treinamento e avaliação no holdout) do **fluxo em tempo real** (servidor Flask e interface web). Em produção, `src/app.py` pré-indexa os 25 tópicos em memória e classifica os textos sob demanda com o pipeline treinado, nunca consultando o `sentiment_label` original do `tweets_pool.csv`.
+
+```mermaid
+flowchart TB
+    subgraph Offline["Fluxo Offline (Treino e Avaliação)"]
+        DS["Sentiment140 (1.6M tweets)"] --> TR["src/classifier.py (split 80/20 estratificado)"]
+        TR --> MOD["models/sentiment_pipeline.joblib (TF-IDF + Regressão Logística)"]
+        TR --> POOL["data/tweets_pool.csv (320k holdout)"]
+        MOD --> EVAL["src/avaliar_modelo.py (Métricas, Calibração ECE/Brier e Rich)"]
+        POOL --> EVAL
+    end
+
+    subgraph Backend["Backend Flask e Pipeline de PLN (Tempo Real)"]
+        POOL -.->|"carrega texto (ignora sentiment_label)"| IDX["obter_indices_topicos (pré-indexação dos 25 tópicos + Lock)"]
+        MOD --> INF["prever_sentimento (predict_proba) + explicar_sentimento (XAI)"]
+        IDX -->|"amostra até 200 tweets/tópico"| PREP["src/preprocessor.py (limpar_tweet)"]
+        PREP --> INF
+        INF --> AGG["calcular_indice_sentimento (2p - 1) + classificar_sentimento_geral"]
+        AGG --> API["Rotas Flask: /, /paravoce, /refresh, /topic/<nome>, /classify"]
+    end
+
+    subgraph Frontend["Interface Web (HTML / CSS / JS)"]
+        API <--> EM["Em Alta (cards + tendências laterais)"]
+        API <--> DET["Detalhe do Tópico (alerta + Donut/Gauge Plotly + 20 tweets com XAI)"]
+        API <--> PV["Para Você (compositor ao vivo + localStorage + Chart.js)"]
+    end
 ```
 
 ## Técnicas de PLN utilizadas
