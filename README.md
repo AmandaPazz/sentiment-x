@@ -1,6 +1,6 @@
 # Sentiment X — Análise de Sentimentos no X/Twitter
 
-Projeto acadêmico (disciplina de Processamentod e Linguagem Natual) que simula a interface do X/Twitter e classifica
+Projeto acadêmico (disciplina de Processamento de Linguagem Natural) que simula a interface do X/Twitter e classifica
 o sentimento de tweets em tempo real como **positivo**, **neutro** ou **negativo**,
 usando um modelo de Regressão Logística treinado sobre o dataset Sentiment140.
 
@@ -56,7 +56,7 @@ http://127.0.0.1:5000
 ## Rodar os testes
 
 ```powershell
-python -m unittest tests.test_sentimento_geral -v
+python -m unittest discover -s tests -v
 ```
 
 ## Avaliar o modelo
@@ -68,6 +68,15 @@ python src/avaliar_modelo.py
 Os resultados variam a cada execução pois 500 tweets são amostrados aleatoriamente do
 conjunto de teste (holdout). Isso é intencional, para demonstrar a generalização do
 modelo em diferentes amostras, e não uma amostra decorada.
+
+Também é possível tornar a amostra reproduzível, avaliar todo o holdout (320 mil tweets)
+ou testar um arquivo manual de 3 classes (`0`, `2`, `4`):
+
+```powershell
+python src/avaliar_modelo.py --amostra 500 --seed 42
+python src/avaliar_modelo.py --completo
+python src/avaliar_modelo.py --manual data/testdata.manual.2009.06.14.csv
+```
 
 ## Retreinar o modelo (opcional)
 
@@ -112,15 +121,18 @@ sentiment-x/
   marcação de escopo de negação (`not_good`, `not_deserve`, ...)
 - Reforço manual de sinais de sentimento fortes antes da vetorização
 - Vetorização TF-IDF com unigramas e bigramas
-- Classificação por Regressão Logística
-- Análise de sentimento agregada por um índice ponderado por confiança (não apenas
-  contagem de tweets positivos/negativos)
+- Classificação por Regressão Logística com inferência em passagem única e explicabilidade
+  linear por termo (`TF-IDF × peso` do modelo)
+- Pré-indexação dos 25 tópicos em memória para filtragem instantânea sobre os 320 mil tweets
+- Análise de sentimento agregada por índice contínuo de polaridade esperada (`2p - 1`,
+  escala de `-100` a `+100`) sobre amostra ampliada (até 200 tweets por tópico), eliminando
+  descontinuidades na borda da faixa neutra
 
 ## Classificação geral unificada
 
-O badge do tópico, a cor dos indicadores laterais e o medidor usam a mesma função de
-backend (`classificar_sentimento_geral`). A decisão é feita pelo índice ponderado, em
-escala de -100 a 100:
+O badge do tópico, a cor dos indicadores laterais e o medidor bipolar usam a mesma função de
+backend (`classificar_sentimento_geral`). A decisão é feita pelo índice contínuo em escala
+de `-100` a `+100` (derivado da média de `2p - 1`, onde `p` é a probabilidade positiva):
 
 - índice menor que -5: **Negativo**
 - índice entre -5 e +5, inclusive: **Neutro**
@@ -163,6 +175,15 @@ O relatório completo da disciplina, com metodologia, resultados e discussão, e
 
 - Codex
 - Claude
+
+## Referências acadêmicas
+
+- **Go, A., Bhayani, R., & Huang, L. (2009).** *Twitter Sentiment Classification using Distant Supervision.* Stanford Technical Report.
+- **Wang, S., & Manning, C. D. (2012).** *Baselines and Bigrams: Simple, Good Sentiment and Topic Classification.* Proceedings of ACL 2012.
+- **Saif, H., Fernández, M., He, Y., & Alani, H. (2014).** *On Stopwords, Filtering and Data Sparsity for Sentiment Analysis of Twitter.* LREC 2014.
+- **Wiegand, M. et al. (2010) / Councill, I. et al. (2010) / Reitan, J. et al. (2015).** *Negation Scope Detection for Twitter Sentiment Analysis.*
+- **González, P., Castaño, A., Chawla, N. V., & del Coz, J. J. (2017).** *A Review on Quantification Learning.* ACM Computing Surveys, 50(5).
+- **Symeonidis, S., Effrosynidis, D., & Arampatzis, A. (2018).** *A comparative evaluation of pre-processing techniques and their interactions for twitter sentiment analysis.* Expert Systems with Applications, 110.
 
 ## Equipe
 
