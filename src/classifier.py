@@ -161,6 +161,15 @@ def carregar_modelo() -> Pipeline:
     return joblib.load(CAMINHO_MODELO)
 
 
+def _obter_vocabulario_invertido(tfidf: TfidfVectorizer) -> dict[int, str]:
+    """Cacheia o mapeamento índice -> termo no próprio vetorizador."""
+    cache = getattr(tfidf, "_vocab_invertido_cache", None)
+    if cache is None:
+        cache = {indice: termo for termo, indice in tfidf.vocabulary_.items()}
+        setattr(tfidf, "_vocab_invertido_cache", cache)
+    return cache
+
+
 def prever_sentimento(pipeline: Pipeline, textos: list[str]) -> list[dict]:
     """
     Prevê o sentimento de uma lista de textos em uma única passagem pelo TF-IDF.
@@ -188,6 +197,49 @@ def prever_sentimento(pipeline: Pipeline, textos: list[str]) -> list[dict]:
             "probabilidade_positiva": prob_pos,
         })
     return resultados
+
+
+def explicar_sentimento(pipeline: Pipeline, texto: str, top_k: int = 4) -> list[dict]:
+    """
+    Calcula as contribuições lineares (TF-IDF * peso da Regressão Logística)
+    dos termos mais influentes na predição de um texto.
+    """
+    if not texto or top_k <= 0 or not hasattr(pipeline, "named_steps"):
+        return []
+
+    tfidf = pipeline.named_steps.get("tfidf")
+    classificador = pipeline.named_steps.get("classifier")
+    if tfidf is None or classificador is None or not hasattr(classificador, "coef_"):
+        return []
+
+    texto_limpo = limpar_tweet(str(texto))
+    if not texto_limpo:
+        return []
+
+    matriz = tfidf.transform([texto_limpo]).tocoo()
+    if matriz.nnz == 0:
+        return []
+
+    vocab_invertido = _obter_vocabulario_invertido(tfidf)
+    sinal_classe_pos = 1.0 if list(pipeline.classes_).index(1) == 1 else -1.0
+    coefs = classificador.coef_[0]
+
+    contribuicoes = []
+    for col, valor_tfidf in zip(matriz.col, matriz.data):
+        score = float(valor_tfidf * coefs[col] * sinal_classe_pos)
+        if score == 0.0:
+            continue
+        termo = vocab_invertido.get(int(col))
+        if termo is None:
+            continue
+        contribuicoes.append({
+            "termo": termo,
+            "peso": round(score, 3),
+            "direcao": "positivo" if score > 0 else "negativo",
+        })
+
+    contribuicoes.sort(key=lambda item: abs(item["peso"]), reverse=True)
+    return contribuicoes[:top_k]
 
 
 if __name__ == "__main__":
