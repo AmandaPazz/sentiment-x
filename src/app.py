@@ -33,9 +33,9 @@ import pandas as pd
 from flask import Flask, jsonify, render_template, request, session
 
 try:
-    from classifier import carregar_modelo, prever_sentimento
+    from classifier import carregar_modelo, explicar_sentimento, prever_sentimento
 except ImportError:  # pragma: no cover - suporte a `python -m src.*`
-    from src.classifier import carregar_modelo, prever_sentimento
+    from src.classifier import carregar_modelo, explicar_sentimento, prever_sentimento
 
 # Garante o limite mesmo se NumPy/OpenBLAS tiver sido pré-carregado.
 limitar_bibliotecas_ja_carregadas()
@@ -46,6 +46,7 @@ CAMINHO_POOL_TWEETS = RAIZ_PROJETO / "data" / "tweets_pool.csv"
 QTD_TOPICOS_EXIBIDOS = 8
 QTD_TWEETS_POR_TOPICO = 20
 QTD_TWEETS_ANALISADOS_TOPICO = 200
+MAX_CHARS_CLASSIFY = 500
 
 # limites de probabilidade pra decidir se um tweet é positivo, neutro ou
 # negativo. o modelo é binário, então "neutro" aqui é quando o modelo ficou
@@ -97,7 +98,7 @@ for _topico in TOPICOS_POOL.values():
 app = Flask(__name__)
 # chave só pra assinar o cookie de sessão (guarda quais tópicos estão em
 # alta e as seeds de amostragem); não guarda nada sensível
-app.secret_key = "pln-projeto-final-sentiment-app"
+app.secret_key = os.environ.get("FLASK_SECRET_KEY") or os.urandom(24)
 
 _lock = threading.Lock()
 _pipeline = None
@@ -349,9 +350,19 @@ def sortear_topicos_ativos() -> dict:
 
 
 def garantir_topicos_na_sessao() -> dict:
-    if "seeds_topicos" not in session:
-        session["seeds_topicos"] = sortear_topicos_ativos()
-    return session["seeds_topicos"]
+    seeds = session.get("seeds_topicos")
+    valido = (
+        isinstance(seeds, dict)
+        and len(seeds) > 0
+        and all(
+            nome in TOPICOS_POOL and isinstance(seed, int) and not isinstance(seed, bool)
+            for nome, seed in seeds.items()
+        )
+    )
+    if not valido:
+        seeds = sortear_topicos_ativos()
+        session["seeds_topicos"] = seeds
+    return seeds
 
 
 # ---------------------------------------------------------------------------
@@ -406,6 +417,7 @@ def detalhe_topico(nome_topico):
         else ["usuario"] * len(textos_exibicao)
     )
     previsoes_exibicao = previsoes_analise[:QTD_TWEETS_POR_TOPICO]
+    pipeline = obter_pipeline() if textos_exibicao else None
 
     tweets = []
     for texto, usuario, previsao in zip(textos_exibicao, usuarios_exibicao, previsoes_exibicao):
@@ -416,6 +428,8 @@ def detalhe_topico(nome_topico):
             "texto": texto,
             "faixa": previsao["faixa"],
             "confianca": previsao["confianca"],
+            "probabilidade_positiva": previsao["probabilidade_positiva"],
+            "explicacao": explicar_sentimento(pipeline, texto, top_k=4),
             "curtidas": numero_pseudo_aleatorio(texto + "curtidas", 480) + 1,
             "retweets": numero_pseudo_aleatorio(texto + "retweets", 90) + 1,
             "tempo": TEMPOS_RELATIVOS[numero_pseudo_aleatorio(texto + "tempo", len(TEMPOS_RELATIVOS))],
@@ -433,16 +447,23 @@ def detalhe_topico(nome_topico):
 
 @app.route("/classify", methods=["POST"])
 def classificar_texto():
-    dados = request.get_json(silent=True) or {}
-    texto = (dados.get("texto") or "").strip()
+    dados = request.get_json(silent=True)
+    if not isinstance(dados, dict) or not isinstance(dados.get("texto"), str):
+        return jsonify({"erro": "Envie um campo 'texto' válido (string)."}), 400
 
+    texto = dados["texto"].strip()
     if not texto:
         return jsonify({"erro": "Texto vazio"}), 400
+    if len(texto) > MAX_CHARS_CLASSIFY:
+        return jsonify({"erro": f"Texto excede o limite de {MAX_CHARS_CLASSIFY} caracteres."}), 400
 
     previsao = classificar_com_faixas([texto])[0]
+    explicacao = explicar_sentimento(obter_pipeline(), texto, top_k=4)
     return jsonify({
         "faixa": previsao["faixa"],
         "confianca": previsao["confianca"],
+        "probabilidade_positiva": previsao["probabilidade_positiva"],
+        "explicacao": explicacao,
     })
 
 
