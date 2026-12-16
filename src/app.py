@@ -45,6 +45,7 @@ CAMINHO_POOL_TWEETS = RAIZ_PROJETO / "data" / "tweets_pool.csv"
 
 QTD_TOPICOS_EXIBIDOS = 8
 QTD_TWEETS_POR_TOPICO = 20
+QTD_TWEETS_ANALISADOS_TOPICO = 200
 
 # limites de probabilidade pra decidir se um tweet é positivo, neutro ou
 # negativo. o modelo é binário, então "neutro" aqui é quando o modelo ficou
@@ -55,24 +56,24 @@ LIMITE_NEGATIVO = 0.4
 # pool de 25 tópicos plausíveis pra 2009 (ano dos tweets do Sentiment140),
 # cada um com as palavras-chave usadas pra filtrar tweets reais do holdout
 TOPICOS_POOL = {
-    "Michael Jackson": {"categoria": "Música", "palavras_chave": ["michael jackson", "mj", "thriller", "king of pop"]},
+    "Michael Jackson": {"categoria": "Música", "palavras_chave": ["michael jackson", "thriller", "king of pop", "moonwalk"]},
     "Lady Gaga": {"categoria": "Música", "palavras_chave": ["lady gaga", "gaga", "poker face", "just dance"]},
-    "Taylor Swift": {"categoria": "Música", "palavras_chave": ["taylor swift", "tswift", "fearless", "love story"]},
-    "Kanye West": {"categoria": "Música", "palavras_chave": ["kanye west", "kanye", "imma let you finish"]},
+    "Taylor Swift": {"categoria": "Música", "palavras_chave": ["taylor swift", "tswift", "fearless"]},
+    "Kanye West": {"categoria": "Música", "palavras_chave": ["kanye west", "kanye"]},
     "VMAs": {"categoria": "Entretenimento", "palavras_chave": ["vma", "vmas", "video music awards", "mtv awards"]},
     "Grammys": {"categoria": "Música", "palavras_chave": ["grammy", "grammys", "grammy awards"]},
     "Twilight": {"categoria": "Entretenimento", "palavras_chave": ["twilight", "edward cullen", "bella swan", "new moon", "jacob black"]},
     "Harry Potter": {"categoria": "Entretenimento", "palavras_chave": ["harry potter", "hogwarts", "half blood prince", "hermione"]},
-    "iPhone": {"categoria": "Tecnologia", "palavras_chave": ["iphone", "apple", "ios", "app store", "steve jobs"]},
+    "iPhone": {"categoria": "Tecnologia", "palavras_chave": ["iphone", "ipod", "ios", "app store", "steve jobs", "macbook"]},
     "Twitter": {"categoria": "Tecnologia", "palavras_chave": ["twitter", "tweet", "tweeting", "tweetdeck"]},
     "Facebook": {"categoria": "Tecnologia", "palavras_chave": ["facebook", "newsfeed", "fb"]},
-    "Windows 7": {"categoria": "Tecnologia", "palavras_chave": ["windows 7", "win7", "vista", "microsoft"]},
+    "Windows 7": {"categoria": "Tecnologia", "palavras_chave": ["windows 7", "win7", "windows vista", "microsoft"]},
     "Google": {"categoria": "Tecnologia", "palavras_chave": ["google", "gmail", "google search", "android"]},
     "Football": {"categoria": "Esportes", "palavras_chave": ["football", "nfl", "touchdown", "quarterback"]},
     "NBA": {"categoria": "Esportes", "palavras_chave": ["nba", "basketball", "lebron", "kobe"]},
     "Baseball": {"categoria": "Esportes", "palavras_chave": ["baseball", "mlb", "home run", "yankees"]},
-    "Soccer": {"categoria": "Esportes", "palavras_chave": ["soccer", "world cup", "fifa", "goal"]},
-    "Obama": {"categoria": "Política", "palavras_chave": ["obama", "president", "white house", "inauguration"]},
+    "Soccer": {"categoria": "Esportes", "palavras_chave": ["soccer", "world cup", "fifa", "premier league", "champions league"]},
+    "Obama": {"categoria": "Política", "palavras_chave": ["obama", "barack obama", "white house", "inauguration"]},
     "Economy": {"categoria": "Economia", "palavras_chave": ["economy", "recession", "unemployment", "jobless"]},
     "Stock Market": {"categoria": "Negócios", "palavras_chave": ["stock market", "stocks", "dow jones", "nasdaq", "wall street"]},
     "Starbucks": {"categoria": "Estilo de vida", "palavras_chave": ["starbucks", "frappuccino", "latte"]},
@@ -197,22 +198,23 @@ CORES_SENTIMENTO_GERAL = {
 
 def calcular_indice_sentimento(previsoes: list[dict]) -> float:
     """
-    Calcula um índice de sentimento de -100 a +100 pro conjunto de tweets.
+    Calcula um índice de sentimento contínuo de -100 a +100 para o conjunto de tweets.
 
-    Em vez de só contar quantos tweets são positivos/negativos, aqui a gente
-    pondera cada tweet pela confiança que o modelo teve na previsão dele
-    (score = confiança * peso, peso = +1/0/-1). Um tweet "positivo" com 95%
-    de confiança pesa mais que um "positivo" com 55% (bem em cima do muro).
-
-    No fim tiramos a média desses scores (pra não depender de quantos tweets
-    tem na amostra) e multiplicamos por 100, resultando numa escala fixa de
-    -100 (bem negativo) a +100 (bem positivo).
+    Quando `probabilidade_positiva` está disponível, usa a polaridade esperada
+    contínua `(2 * p - 1)` — evitando o degrau artificial na fronteira da faixa
+    neutra (`p = 0.4` / `0.6`) e preservando a mesma escala fixa de -100 a +100.
     """
     if not previsoes:
         return 0.0
 
-    soma_ponderada = sum(p["confianca"] * PESO_FAIXA[p["faixa"]] for p in previsoes)
-    media = soma_ponderada / len(previsoes)
+    soma_polaridades = 0.0
+    for p in previsoes:
+        if "probabilidade_positiva" in p and p["probabilidade_positiva"] is not None:
+            soma_polaridades += 2.0 * float(p["probabilidade_positiva"]) - 1.0
+        else:
+            soma_polaridades += float(p["confianca"]) * PESO_FAIXA[p["faixa"]]
+
+    media = soma_polaridades / len(previsoes)
     return round(media * 100, 1)
 
 
@@ -290,6 +292,8 @@ def resumir_faixas(previsoes: list[dict]) -> dict:
         "positivos": positivos,
         "neutros": neutros,
         "negativos": negativos,
+        "total_analisado": len(previsoes),
+        "amostra_pequena": len(previsoes) < 30,
         "percentual_positivo": percentuais["positivo"],
         "percentual_neutro": percentuais["neutro"],
         "percentual_negativo": percentuais["negativo"],
@@ -313,11 +317,18 @@ def numero_pseudo_aleatorio(texto: str, maximo: int) -> int:
 TEMPOS_RELATIVOS = ["1h", "2h", "3h", "4h", "5h", "6h", "8h", "12h", "1d", "2d"]
 
 
+def _amostrar_topico(nome_topico: str, seed: int) -> tuple[pd.DataFrame, int]:
+    """Retorna amostra determinística de até QTD_TWEETS_ANALISADOS_TOPICO e o total no pool."""
+    df_filtrado = filtrar_tweets_do_topico(nome_topico)
+    total_pool = len(df_filtrado)
+    qtd_analise = min(QTD_TWEETS_ANALISADOS_TOPICO, total_pool)
+    amostra = df_filtrado.sample(n=qtd_analise, random_state=seed) if qtd_analise else df_filtrado
+    return amostra, total_pool
+
+
 def montar_resumo_topico(nome_topico: str, seed: int) -> dict:
     """Monta o card resumido de um tópico (usado na Em Alta e no /refresh)."""
-    df_filtrado = filtrar_tweets_do_topico(nome_topico)
-    qtd_amostra = min(QTD_TWEETS_POR_TOPICO, len(df_filtrado))
-    amostra = df_filtrado.sample(n=qtd_amostra, random_state=seed) if qtd_amostra else df_filtrado
+    amostra, total_pool = _amostrar_topico(nome_topico, seed)
 
     previsoes = classificar_com_faixas(amostra["text"].tolist())
     resumo = resumir_faixas(previsoes)
@@ -325,7 +336,8 @@ def montar_resumo_topico(nome_topico: str, seed: int) -> dict:
     return {
         "nome": nome_topico,
         "categoria": TOPICOS_POOL[nome_topico]["categoria"],
-        "quantidade_pool": int(len(df_filtrado)),
+        "quantidade_pool": int(total_pool),
+        "quantidade_analisada": int(len(previsoes)),
         **resumo,
     }
 
@@ -380,16 +392,23 @@ def detalhe_topico(nome_topico):
     seeds = garantir_topicos_na_sessao()
     seed = seeds.get(nome_topico, random.randint(0, 1_000_000))
 
-    df_filtrado = filtrar_tweets_do_topico(nome_topico)
-    qtd_amostra = min(QTD_TWEETS_POR_TOPICO, len(df_filtrado))
-    amostra = df_filtrado.sample(n=qtd_amostra, random_state=seed) if qtd_amostra else df_filtrado
+    amostra, total_pool = _amostrar_topico(nome_topico, seed)
 
-    textos = amostra["text"].tolist()
-    usuarios = amostra["user"].astype(str).tolist() if "user" in amostra.columns else ["usuario"] * len(textos)
-    previsoes = classificar_com_faixas(textos)
+    textos_analise = amostra["text"].tolist()
+    previsoes_analise = classificar_com_faixas(textos_analise)
+    resumo = resumir_faixas(previsoes_analise)
+
+    amostra_exibicao = amostra.iloc[:QTD_TWEETS_POR_TOPICO]
+    textos_exibicao = amostra_exibicao["text"].tolist()
+    usuarios_exibicao = (
+        amostra_exibicao["user"].astype(str).tolist()
+        if "user" in amostra_exibicao.columns
+        else ["usuario"] * len(textos_exibicao)
+    )
+    previsoes_exibicao = previsoes_analise[:QTD_TWEETS_POR_TOPICO]
 
     tweets = []
-    for texto, usuario, previsao in zip(textos, usuarios, previsoes):
+    for texto, usuario, previsao in zip(textos_exibicao, usuarios_exibicao, previsoes_exibicao):
         tweets.append({
             "handle": f"@{usuario}",
             "nome_exibicao": usuario.capitalize(),
@@ -402,11 +421,11 @@ def detalhe_topico(nome_topico):
             "tempo": TEMPOS_RELATIVOS[numero_pseudo_aleatorio(texto + "tempo", len(TEMPOS_RELATIVOS))],
         })
 
-    resumo = resumir_faixas(previsoes)
-
     return jsonify({
         "nome": nome_topico,
         "categoria": TOPICOS_POOL[nome_topico]["categoria"],
+        "quantidade_pool": int(total_pool),
+        "quantidade_analisada": int(len(previsoes_analise)),
         "tweets": tweets,
         "resumo": resumo,
     })
