@@ -7,10 +7,16 @@ e expor os dados (tópicos, tweets, classificação) como JSON pro JavaScript
 do front consumir.
 """
 
-from runtime_config import (
-    configurar_bibliotecas_numericas,
-    limitar_bibliotecas_ja_carregadas,
-)
+try:
+    from runtime_config import (
+        configurar_bibliotecas_numericas,
+        limitar_bibliotecas_ja_carregadas,
+    )
+except ImportError:  # pragma: no cover - suporte a `python -m src.*`
+    from src.runtime_config import (
+        configurar_bibliotecas_numericas,
+        limitar_bibliotecas_ja_carregadas,
+    )
 
 # Precisa executar antes de importar Pandas, NumPy, SciPy ou Scikit-learn.
 configurar_bibliotecas_numericas()
@@ -19,12 +25,17 @@ import hashlib
 import os
 import random
 import re
+import threading
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 from flask import Flask, jsonify, render_template, request, session
 
-from classifier import carregar_modelo, prever_sentimento
+try:
+    from classifier import carregar_modelo, explicar_sentimento, prever_sentimento
+except ImportError:  # pragma: no cover - suporte a `python -m src.*`
+    from src.classifier import carregar_modelo, explicar_sentimento, prever_sentimento
 
 # Garante o limite mesmo se NumPy/OpenBLAS tiver sido pré-carregado.
 limitar_bibliotecas_ja_carregadas()
@@ -34,6 +45,8 @@ CAMINHO_POOL_TWEETS = RAIZ_PROJETO / "data" / "tweets_pool.csv"
 
 QTD_TOPICOS_EXIBIDOS = 8
 QTD_TWEETS_POR_TOPICO = 20
+QTD_TWEETS_ANALISADOS_TOPICO = 200
+MAX_CHARS_CLASSIFY = 500
 
 # limites de probabilidade pra decidir se um tweet é positivo, neutro ou
 # negativo. o modelo é binário, então "neutro" aqui é quando o modelo ficou
@@ -44,24 +57,24 @@ LIMITE_NEGATIVO = 0.4
 # pool de 25 tópicos plausíveis pra 2009 (ano dos tweets do Sentiment140),
 # cada um com as palavras-chave usadas pra filtrar tweets reais do holdout
 TOPICOS_POOL = {
-    "Michael Jackson": {"categoria": "Música", "palavras_chave": ["michael jackson", "mj", "thriller", "king of pop"]},
+    "Michael Jackson": {"categoria": "Música", "palavras_chave": ["michael jackson", "thriller", "king of pop", "moonwalk"]},
     "Lady Gaga": {"categoria": "Música", "palavras_chave": ["lady gaga", "gaga", "poker face", "just dance"]},
-    "Taylor Swift": {"categoria": "Música", "palavras_chave": ["taylor swift", "tswift", "fearless", "love story"]},
-    "Kanye West": {"categoria": "Música", "palavras_chave": ["kanye west", "kanye", "imma let you finish"]},
+    "Taylor Swift": {"categoria": "Música", "palavras_chave": ["taylor swift", "tswift", "fearless"]},
+    "Kanye West": {"categoria": "Música", "palavras_chave": ["kanye west", "kanye"]},
     "VMAs": {"categoria": "Entretenimento", "palavras_chave": ["vma", "vmas", "video music awards", "mtv awards"]},
     "Grammys": {"categoria": "Música", "palavras_chave": ["grammy", "grammys", "grammy awards"]},
     "Twilight": {"categoria": "Entretenimento", "palavras_chave": ["twilight", "edward cullen", "bella swan", "new moon", "jacob black"]},
     "Harry Potter": {"categoria": "Entretenimento", "palavras_chave": ["harry potter", "hogwarts", "half blood prince", "hermione"]},
-    "iPhone": {"categoria": "Tecnologia", "palavras_chave": ["iphone", "apple", "ios", "app store", "steve jobs"]},
+    "iPhone": {"categoria": "Tecnologia", "palavras_chave": ["iphone", "ipod", "ios", "app store", "steve jobs", "macbook"]},
     "Twitter": {"categoria": "Tecnologia", "palavras_chave": ["twitter", "tweet", "tweeting", "tweetdeck"]},
     "Facebook": {"categoria": "Tecnologia", "palavras_chave": ["facebook", "newsfeed", "fb"]},
-    "Windows 7": {"categoria": "Tecnologia", "palavras_chave": ["windows 7", "win7", "vista", "microsoft"]},
+    "Windows 7": {"categoria": "Tecnologia", "palavras_chave": ["windows 7", "win7", "windows vista", "microsoft"]},
     "Google": {"categoria": "Tecnologia", "palavras_chave": ["google", "gmail", "google search", "android"]},
     "Football": {"categoria": "Esportes", "palavras_chave": ["football", "nfl", "touchdown", "quarterback"]},
     "NBA": {"categoria": "Esportes", "palavras_chave": ["nba", "basketball", "lebron", "kobe"]},
     "Baseball": {"categoria": "Esportes", "palavras_chave": ["baseball", "mlb", "home run", "yankees"]},
-    "Soccer": {"categoria": "Esportes", "palavras_chave": ["soccer", "world cup", "fifa", "goal"]},
-    "Obama": {"categoria": "Política", "palavras_chave": ["obama", "president", "white house", "inauguration"]},
+    "Soccer": {"categoria": "Esportes", "palavras_chave": ["soccer", "world cup", "fifa", "premier league", "champions league"]},
+    "Obama": {"categoria": "Política", "palavras_chave": ["obama", "barack obama", "white house", "inauguration"]},
     "Economy": {"categoria": "Economia", "palavras_chave": ["economy", "recession", "unemployment", "jobless"]},
     "Stock Market": {"categoria": "Negócios", "palavras_chave": ["stock market", "stocks", "dow jones", "nasdaq", "wall street"]},
     "Starbucks": {"categoria": "Estilo de vida", "palavras_chave": ["starbucks", "frappuccino", "latte"]},
@@ -85,37 +98,64 @@ for _topico in TOPICOS_POOL.values():
 app = Flask(__name__)
 # chave só pra assinar o cookie de sessão (guarda quais tópicos estão em
 # alta e as seeds de amostragem); não guarda nada sensível
-app.secret_key = "pln-projeto-final-sentiment-app"
+app.secret_key = os.environ.get("FLASK_SECRET_KEY") or os.urandom(24)
 
+_lock = threading.Lock()
 _pipeline = None
 _df_pool = None
+_indices_topicos = None
+_indices_pool_id = None
 
 
 def obter_pipeline():
     global _pipeline
     if _pipeline is None:
-        _pipeline = carregar_modelo()
+        with _lock:
+            if _pipeline is None:
+                _pipeline = carregar_modelo()
     return _pipeline
 
 
 def obter_pool():
     global _df_pool
     if _df_pool is None:
-        if not CAMINHO_POOL_TWEETS.exists():
-            _df_pool = pd.DataFrame(columns=["user", "text", "sentiment_label"])
-        else:
-            _df_pool = pd.read_csv(CAMINHO_POOL_TWEETS)
+        with _lock:
+            if _df_pool is None:
+                if not CAMINHO_POOL_TWEETS.exists():
+                    df = pd.DataFrame(columns=["user", "text", "sentiment_label"])
+                else:
+                    df = pd.read_csv(CAMINHO_POOL_TWEETS)
+                df["text"] = df["text"].fillna("").astype(str)
+                if "user" in df.columns:
+                    df["user"] = df["user"].fillna("usuario").astype(str)
+                _df_pool = df
     return _df_pool
 
 
-def filtrar_tweets_do_topico(nome_topico: str) -> pd.DataFrame:
-    """Filtra o pool pelas palavras-chave do tópico, de forma vetorizada (rápido mesmo com 300k+ linhas)."""
-    padrao = TOPICOS_POOL[nome_topico]["padrao_compilado"]
+def obter_indices_topicos() -> dict[str, np.ndarray]:
+    """Pré-indexa os índices de linha de cada tópico sobre o pool em memória."""
+    global _indices_topicos, _indices_pool_id
     df_pool = obter_pool()
-    # O padrão já foi compilado com IGNORECASE; passar case=False junto de um
-    # regex compilado gera erro nas versões atuais do Pandas/Python.
-    mascara = df_pool["text"].astype(str).str.contains(padrao, regex=True, na=False)
-    return df_pool[mascara]
+    pool_id = id(df_pool)
+    if _indices_topicos is None or _indices_pool_id != pool_id:
+        with _lock:
+            df_pool = obter_pool()
+            pool_id = id(df_pool)
+            if _indices_topicos is None or _indices_pool_id != pool_id:
+                textos = df_pool["text"].fillna("").astype(str)
+                indices = {}
+                for nome, dados in TOPICOS_POOL.items():
+                    mascara = textos.str.contains(dados["padrao_compilado"], regex=True, na=False)
+                    indices[nome] = np.flatnonzero(mascara.to_numpy())
+                _indices_topicos = indices
+                _indices_pool_id = pool_id
+    return _indices_topicos
+
+
+def filtrar_tweets_do_topico(nome_topico: str) -> pd.DataFrame:
+    """Filtra o pool pelas palavras-chave do tópico usando índice pré-computado."""
+    indices = obter_indices_topicos()[nome_topico]
+    return obter_pool().iloc[indices]
 
 
 def classificar_com_faixas(textos: list[str]) -> list[dict]:
@@ -159,22 +199,23 @@ CORES_SENTIMENTO_GERAL = {
 
 def calcular_indice_sentimento(previsoes: list[dict]) -> float:
     """
-    Calcula um índice de sentimento de -100 a +100 pro conjunto de tweets.
+    Calcula um índice de sentimento contínuo de -100 a +100 para o conjunto de tweets.
 
-    Em vez de só contar quantos tweets são positivos/negativos, aqui a gente
-    pondera cada tweet pela confiança que o modelo teve na previsão dele
-    (score = confiança * peso, peso = +1/0/-1). Um tweet "positivo" com 95%
-    de confiança pesa mais que um "positivo" com 55% (bem em cima do muro).
-
-    No fim tiramos a média desses scores (pra não depender de quantos tweets
-    tem na amostra) e multiplicamos por 100, resultando numa escala fixa de
-    -100 (bem negativo) a +100 (bem positivo).
+    Quando `probabilidade_positiva` está disponível, usa a polaridade esperada
+    contínua `(2 * p - 1)` — evitando o degrau artificial na fronteira da faixa
+    neutra (`p = 0.4` / `0.6`) e preservando a mesma escala fixa de -100 a +100.
     """
     if not previsoes:
         return 0.0
 
-    soma_ponderada = sum(p["confianca"] * PESO_FAIXA[p["faixa"]] for p in previsoes)
-    media = soma_ponderada / len(previsoes)
+    soma_polaridades = 0.0
+    for p in previsoes:
+        if "probabilidade_positiva" in p and p["probabilidade_positiva"] is not None:
+            soma_polaridades += 2.0 * float(p["probabilidade_positiva"]) - 1.0
+        else:
+            soma_polaridades += float(p["confianca"]) * PESO_FAIXA[p["faixa"]]
+
+    media = soma_polaridades / len(previsoes)
     return round(media * 100, 1)
 
 
@@ -252,6 +293,8 @@ def resumir_faixas(previsoes: list[dict]) -> dict:
         "positivos": positivos,
         "neutros": neutros,
         "negativos": negativos,
+        "total_analisado": len(previsoes),
+        "amostra_pequena": len(previsoes) < 30,
         "percentual_positivo": percentuais["positivo"],
         "percentual_neutro": percentuais["neutro"],
         "percentual_negativo": percentuais["negativo"],
@@ -275,11 +318,18 @@ def numero_pseudo_aleatorio(texto: str, maximo: int) -> int:
 TEMPOS_RELATIVOS = ["1h", "2h", "3h", "4h", "5h", "6h", "8h", "12h", "1d", "2d"]
 
 
+def _amostrar_topico(nome_topico: str, seed: int) -> tuple[pd.DataFrame, int]:
+    """Retorna amostra determinística de até QTD_TWEETS_ANALISADOS_TOPICO e o total no pool."""
+    df_filtrado = filtrar_tweets_do_topico(nome_topico)
+    total_pool = len(df_filtrado)
+    qtd_analise = min(QTD_TWEETS_ANALISADOS_TOPICO, total_pool)
+    amostra = df_filtrado.sample(n=qtd_analise, random_state=seed) if qtd_analise else df_filtrado
+    return amostra, total_pool
+
+
 def montar_resumo_topico(nome_topico: str, seed: int) -> dict:
     """Monta o card resumido de um tópico (usado na Em Alta e no /refresh)."""
-    df_filtrado = filtrar_tweets_do_topico(nome_topico)
-    qtd_amostra = min(QTD_TWEETS_POR_TOPICO, len(df_filtrado))
-    amostra = df_filtrado.sample(n=qtd_amostra, random_state=seed) if qtd_amostra else df_filtrado
+    amostra, total_pool = _amostrar_topico(nome_topico, seed)
 
     previsoes = classificar_com_faixas(amostra["text"].tolist())
     resumo = resumir_faixas(previsoes)
@@ -287,7 +337,8 @@ def montar_resumo_topico(nome_topico: str, seed: int) -> dict:
     return {
         "nome": nome_topico,
         "categoria": TOPICOS_POOL[nome_topico]["categoria"],
-        "quantidade_pool": int(len(df_filtrado)),
+        "quantidade_pool": int(total_pool),
+        "quantidade_analisada": int(len(previsoes)),
         **resumo,
     }
 
@@ -299,9 +350,19 @@ def sortear_topicos_ativos() -> dict:
 
 
 def garantir_topicos_na_sessao() -> dict:
-    if "seeds_topicos" not in session:
-        session["seeds_topicos"] = sortear_topicos_ativos()
-    return session["seeds_topicos"]
+    seeds = session.get("seeds_topicos")
+    valido = (
+        isinstance(seeds, dict)
+        and len(seeds) > 0
+        and all(
+            nome in TOPICOS_POOL and isinstance(seed, int) and not isinstance(seed, bool)
+            for nome, seed in seeds.items()
+        )
+    )
+    if not valido:
+        seeds = sortear_topicos_ativos()
+        session["seeds_topicos"] = seeds
+    return seeds
 
 
 # ---------------------------------------------------------------------------
@@ -342,16 +403,24 @@ def detalhe_topico(nome_topico):
     seeds = garantir_topicos_na_sessao()
     seed = seeds.get(nome_topico, random.randint(0, 1_000_000))
 
-    df_filtrado = filtrar_tweets_do_topico(nome_topico)
-    qtd_amostra = min(QTD_TWEETS_POR_TOPICO, len(df_filtrado))
-    amostra = df_filtrado.sample(n=qtd_amostra, random_state=seed) if qtd_amostra else df_filtrado
+    amostra, total_pool = _amostrar_topico(nome_topico, seed)
 
-    textos = amostra["text"].tolist()
-    usuarios = amostra["user"].astype(str).tolist() if "user" in amostra.columns else ["usuario"] * len(textos)
-    previsoes = classificar_com_faixas(textos)
+    textos_analise = amostra["text"].tolist()
+    previsoes_analise = classificar_com_faixas(textos_analise)
+    resumo = resumir_faixas(previsoes_analise)
+
+    amostra_exibicao = amostra.iloc[:QTD_TWEETS_POR_TOPICO]
+    textos_exibicao = amostra_exibicao["text"].tolist()
+    usuarios_exibicao = (
+        amostra_exibicao["user"].astype(str).tolist()
+        if "user" in amostra_exibicao.columns
+        else ["usuario"] * len(textos_exibicao)
+    )
+    previsoes_exibicao = previsoes_analise[:QTD_TWEETS_POR_TOPICO]
+    pipeline = obter_pipeline() if textos_exibicao else None
 
     tweets = []
-    for texto, usuario, previsao in zip(textos, usuarios, previsoes):
+    for texto, usuario, previsao in zip(textos_exibicao, usuarios_exibicao, previsoes_exibicao):
         tweets.append({
             "handle": f"@{usuario}",
             "nome_exibicao": usuario.capitalize(),
@@ -359,16 +428,18 @@ def detalhe_topico(nome_topico):
             "texto": texto,
             "faixa": previsao["faixa"],
             "confianca": previsao["confianca"],
+            "probabilidade_positiva": previsao["probabilidade_positiva"],
+            "explicacao": explicar_sentimento(pipeline, texto, top_k=4),
             "curtidas": numero_pseudo_aleatorio(texto + "curtidas", 480) + 1,
             "retweets": numero_pseudo_aleatorio(texto + "retweets", 90) + 1,
             "tempo": TEMPOS_RELATIVOS[numero_pseudo_aleatorio(texto + "tempo", len(TEMPOS_RELATIVOS))],
         })
 
-    resumo = resumir_faixas(previsoes)
-
     return jsonify({
         "nome": nome_topico,
         "categoria": TOPICOS_POOL[nome_topico]["categoria"],
+        "quantidade_pool": int(total_pool),
+        "quantidade_analisada": int(len(previsoes_analise)),
         "tweets": tweets,
         "resumo": resumo,
     })
@@ -376,16 +447,23 @@ def detalhe_topico(nome_topico):
 
 @app.route("/classify", methods=["POST"])
 def classificar_texto():
-    dados = request.get_json(silent=True) or {}
-    texto = (dados.get("texto") or "").strip()
+    dados = request.get_json(silent=True)
+    if not isinstance(dados, dict) or not isinstance(dados.get("texto"), str):
+        return jsonify({"erro": "Envie um campo 'texto' válido (string)."}), 400
 
+    texto = dados["texto"].strip()
     if not texto:
         return jsonify({"erro": "Texto vazio"}), 400
+    if len(texto) > MAX_CHARS_CLASSIFY:
+        return jsonify({"erro": f"Texto excede o limite de {MAX_CHARS_CLASSIFY} caracteres."}), 400
 
     previsao = classificar_com_faixas([texto])[0]
+    explicacao = explicar_sentimento(obter_pipeline(), texto, top_k=4)
     return jsonify({
         "faixa": previsao["faixa"],
         "confianca": previsao["confianca"],
+        "probabilidade_positiva": previsao["probabilidade_positiva"],
+        "explicacao": explicacao,
     })
 
 

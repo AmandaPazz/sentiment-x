@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Análise de Sentimentos</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-<script src="{{ url_for('static', filename='libs/plotly.min.js') }}"></script>
-<script src="{{ url_for('static', filename='libs/chart.umd.js') }}"></script>
+<script src="{{ url_for('static', filename='libs/plotly.min.js') }}" defer></script>
+<script src="{{ url_for('static', filename='libs/chart.umd.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/main.js') }}" defer></script>
 </head>
 <body>
 
@@ -38,29 +39,38 @@
   <!-- coluna central -->
   <main class="feed">
     <header class="cabecalho-feed">
-      <div class="abas">
-        <button class="aba" data-aba="emalta" id="aba-emalta">Em Alta</button>
-        <button class="aba" data-aba="paravoce" id="aba-paravoce">Para Você</button>
+      <div class="abas" role="tablist" aria-label="Navegação principal do feed">
+        <button class="aba" data-aba="emalta" id="aba-emalta" role="tab" aria-selected="true" aria-controls="secao-emalta" type="button">Em Alta</button>
+        <button class="aba" data-aba="paravoce" id="aba-paravoce" role="tab" aria-selected="false" aria-controls="secao-paravoce" type="button">Para Você</button>
       </div>
-      <button class="botao-atualizar" id="botao-atualizar" title="Atualizar">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+      <button class="botao-atualizar" id="botao-atualizar" title="Atualizar tópicos" aria-label="Atualizar tópicos" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
       </button>
     </header>
 
+    <div id="erro-global" class="banner-erro oculto" role="alert">
+      <span id="texto-erro-global"></span>
+      <button id="botao-fechar-erro" class="botao-fechar-erro" type="button" aria-label="Fechar aviso">×</button>
+    </div>
+
     <!-- Em Alta: lista de tópicos -->
-    <section id="secao-emalta" class="secao">
+    <section id="secao-emalta" class="secao" role="tabpanel" aria-labelledby="aba-emalta">
       <div id="lista-topicos" class="lista-topicos"></div>
     </section>
 
     <!-- detalhe de um tópico -->
     <section id="secao-detalhe" class="secao oculto">
       <div class="cabecalho-detalhe">
-        <button class="botao-voltar" id="botao-voltar">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        <button class="botao-voltar" id="botao-voltar" type="button" title="Voltar" aria-label="Voltar para Em Alta">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
         </button>
-        <h2 id="titulo-detalhe">Tópico</h2>
+        <div class="titulo-detalhe-grupo">
+          <h2 id="titulo-detalhe">Tópico</h2>
+          <span id="subtitulo-detalhe" class="subtitulo-detalhe"></span>
+        </div>
       </div>
-      <div id="alerta-topico" class="alerta-sentimento oculto"></div>
+      <div id="alerta-topico" class="alerta-sentimento oculto" aria-live="polite"></div>
+      <div id="aviso-amostra-pequena" class="aviso-amostra-pequena oculto"></div>
 
       <div class="bloco-graficos">
         <div class="cartao-grafico">
@@ -69,8 +79,8 @@
         <div class="cartao-indice">
           <div class="rotulo-indice">
             Índice de sentimento do tópico
-            <span class="icone-info" tabindex="0">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+            <span class="icone-info" tabindex="0" aria-label="Como interpretar o índice do tópico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
               <span id="tooltip-indice-topico" class="tooltip-info"></span>
             </span>
           </div>
@@ -82,16 +92,23 @@
     </section>
 
     <!-- Para Você -->
-    <section id="secao-paravoce" class="secao oculto">
+    <section id="secao-paravoce" class="secao oculto" role="tabpanel" aria-labelledby="aba-paravoce">
       <div class="caixa-compor">
-        <div class="avatar avatar-usuario">
+        <div class="avatar avatar-usuario" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
         </div>
         <div class="area-compor">
-          <textarea id="campo-compor" maxlength="280" placeholder="O que está acontecendo?"></textarea>
+          <label class="sr-only" for="campo-compor">Escreva um tweet em inglês para análise de sentimento</label>
+          <textarea id="campo-compor" maxlength="280" aria-describedby="dica-idioma-compor" placeholder="O que está acontecendo? (escreva em inglês)"></textarea>
+          <div id="dica-idioma-compor" class="dica-idioma">Modelo treinado em inglês (Sentiment140). Experimente:</div>
+          <div class="exemplos-rapidos" aria-label="Exemplos rápidos em inglês">
+            <button type="button" class="chip-exemplo" data-exemplo="just got tickets to the concert, so excited!">Positivo</button>
+            <button type="button" class="chip-exemplo" data-exemplo="I did not enjoy this movie at all, very disappointed">Negativo c/ negação</button>
+            <button type="button" class="chip-exemplo" data-exemplo="Heading to the store before lunch.">Neutro</button>
+          </div>
           <div class="rodape-compor">
             <span id="contador-caracteres" class="contador-caracteres">280</span>
-            <button id="botao-postar-tweet" class="botao-postar-tweet" disabled>Postar</button>
+            <button id="botao-postar-tweet" class="botao-postar-tweet" type="button" disabled>Postar</button>
           </div>
         </div>
       </div>
@@ -125,6 +142,5 @@
 
 </div>
 
-<script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
 </html>

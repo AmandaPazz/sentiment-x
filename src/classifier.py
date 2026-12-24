@@ -2,14 +2,20 @@
 Classificador de sentimentos treinado no Sentiment140.
 
 Monta o pipeline de vetorização TF-IDF + Regressão Logística, treina,
-avalia, salva o modelo em disco e expõe uma função de predição pra ser
-usada pelo app do Streamlit.
+avalia, salva o modelo em disco e expõe funções de predição e explicabilidade
+linear para uso da aplicação web (Flask) e scripts de avaliação.
 """
 
-from runtime_config import (
-    configurar_bibliotecas_numericas,
-    limitar_bibliotecas_ja_carregadas,
-)
+try:
+    from runtime_config import (
+        configurar_bibliotecas_numericas,
+        limitar_bibliotecas_ja_carregadas,
+    )
+except ImportError:  # pragma: no cover - suporte a `python -m src.*`
+    from src.runtime_config import (
+        configurar_bibliotecas_numericas,
+        limitar_bibliotecas_ja_carregadas,
+    )
 
 # Precisa executar antes de importar Pandas, NumPy, SciPy ou Scikit-learn.
 configurar_bibliotecas_numericas()
@@ -32,7 +38,10 @@ from sklearn.metrics import (
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 
-from preprocessor import limpar_tweet
+try:
+    from preprocessor import limpar_tweet
+except ImportError:  # pragma: no cover - suporte a `python -m src.*`
+    from src.preprocessor import limpar_tweet
 
 # Garante o limite mesmo se NumPy/OpenBLAS tiver sido pré-carregado.
 limitar_bibliotecas_ja_carregadas()
@@ -152,30 +161,85 @@ def carregar_modelo() -> Pipeline:
     return joblib.load(CAMINHO_MODELO)
 
 
+def _obter_vocabulario_invertido(tfidf: TfidfVectorizer) -> dict[int, str]:
+    """Cacheia o mapeamento índice -> termo no próprio vetorizador."""
+    cache = getattr(tfidf, "_vocab_invertido_cache", None)
+    if cache is None:
+        cache = {indice: termo for termo, indice in tfidf.vocabulary_.items()}
+        setattr(tfidf, "_vocab_invertido_cache", cache)
+    return cache
+
+
 def prever_sentimento(pipeline: Pipeline, textos: list[str]) -> list[dict]:
     """
-    Prevê o sentimento de uma lista de textos.
+    Prevê o sentimento de uma lista de textos em uma única passagem pelo TF-IDF.
 
     Além da classe binária (positivo/negativo), devolvemos a probabilidade
     da classe positiva. Isso permite a quem consome essa função classificar
     em 3 faixas (positivo/neutro/negativo) olhando o quão confiante o modelo
     ficou, em vez de forçar tudo em só duas categorias.
     """
-    textos_limpos = [limpar_tweet(t) for t in textos]
-    classes = pipeline.predict(textos_limpos)
+    if not textos:
+        return []
+
+    textos_limpos = [limpar_tweet(str(t)) for t in textos]
     probabilidades = pipeline.predict_proba(textos_limpos)
 
     # índice da classe positiva (1) dentro do array de probabilidades
     indice_classe_positiva = list(pipeline.classes_).index(1)
 
     resultados = []
-    for classe, proba in zip(classes, probabilidades):
+    for proba in probabilidades:
+        prob_pos = float(proba[indice_classe_positiva])
         resultados.append({
-            "sentimento": "positivo" if classe == 1 else "negativo",
+            "sentimento": "positivo" if prob_pos >= 0.5 else "negativo",
             "confianca": float(max(proba)),
-            "probabilidade_positiva": float(proba[indice_classe_positiva]),
+            "probabilidade_positiva": prob_pos,
         })
     return resultados
+
+
+def explicar_sentimento(pipeline: Pipeline, texto: str, top_k: int = 4) -> list[dict]:
+    """
+    Calcula as contribuições lineares (TF-IDF * peso da Regressão Logística)
+    dos termos mais influentes na predição de um texto.
+    """
+    if not texto or top_k <= 0 or not hasattr(pipeline, "named_steps"):
+        return []
+
+    tfidf = pipeline.named_steps.get("tfidf")
+    classificador = pipeline.named_steps.get("classifier")
+    if tfidf is None or classificador is None or not hasattr(classificador, "coef_"):
+        return []
+
+    texto_limpo = limpar_tweet(str(texto))
+    if not texto_limpo:
+        return []
+
+    matriz = tfidf.transform([texto_limpo]).tocoo()
+    if matriz.nnz == 0:
+        return []
+
+    vocab_invertido = _obter_vocabulario_invertido(tfidf)
+    sinal_classe_pos = 1.0 if list(pipeline.classes_).index(1) == 1 else -1.0
+    coefs = classificador.coef_[0]
+
+    contribuicoes = []
+    for col, valor_tfidf in zip(matriz.col, matriz.data):
+        score = float(valor_tfidf * coefs[col] * sinal_classe_pos)
+        if score == 0.0:
+            continue
+        termo = vocab_invertido.get(int(col))
+        if termo is None:
+            continue
+        contribuicoes.append({
+            "termo": termo,
+            "peso": round(score, 3),
+            "direcao": "positivo" if score > 0 else "negativo",
+        })
+
+    contribuicoes.sort(key=lambda item: abs(item["peso"]), reverse=True)
+    return contribuicoes[:top_k]
 
 
 if __name__ == "__main__":
